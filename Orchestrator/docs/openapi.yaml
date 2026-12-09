@@ -1,0 +1,246 @@
+openapi: "3.1.0"
+info:
+  title: "Orchestrator Microservice - Almería"
+  version: "1.0.0"
+  description: |
+    Composes the data of several microservices into a single response.
+
+    The response always includes **Core** data plus the two requested types
+    (`geo`, `meteo` or `demo`). The three downstream calls are made **in parallel**,
+    so the response time is that of the slowest service.
+
+    | Service | Default URL | Environment variable |
+    |---|---|---|
+    | Core | `http://localhost:8080` | `CORE_BASE_URL` |
+    | Geo | `http://localhost:5000` | `GEO_BASE_URL` |
+    | Meteo | `http://localhost:5001` | `METEO_BASE_URL` |
+    | Demo | `http://localhost:5002` | `DEMO_BASE_URL` |
+
+    Downstream calls use a 2 s connect timeout and a 25 s read timeout.
+servers:
+  - url: "http://localhost:8081"
+    description: "Local / Docker Compose"
+tags:
+  - name: "orchestrator"
+    description: "Composition of microservices"
+  - name: "health"
+    description: "Service health"
+paths:
+  /{municipe}/{type1}/{type2}:
+    get:
+      tags: ["orchestrator"]
+      summary: "Combines Core data with two other services"
+      description: "Path parameters are case-insensitive. Valid combinations (in any order): geo/meteo, geo/demo, meteo/demo."
+      operationId: "getMunicipe"
+      parameters:
+        - name: municipe
+          in: path
+          required: true
+          description: "Municipality. Only `almeria` is supported."
+          schema:
+            type: string
+            example: "almeria"
+        - name: type1
+          in: path
+          required: true
+          description: "First data type"
+          schema:
+            $ref: "#/components/schemas/DataType"
+        - name: type2
+          in: path
+          required: true
+          description: "Second data type. Must be different from type1."
+          schema:
+            $ref: "#/components/schemas/DataType"
+      responses:
+        "200":
+          description: "Successful response. Contains `municipe`, `core` and one key per requested type."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrchestratorResponse"
+              examples:
+                geo-meteo:
+                  summary: "GET /almeria/geo/meteo"
+                  value:
+                    municipe: "almeria"
+                    core:
+                      municipeid: 4013
+                      demonym: "almeriense"
+                      website: "https://www.almeriaciudad.es/"
+                      province: "Almería"
+                    geo:
+                      municipeid: 4013
+                      latitude: 36.8402
+                      longitude: -2.4679
+                      altitude: 16.0
+                    meteo:
+                      municipeid: 4013
+                      actual_temperature: "17 °C (forecast 12:00)"
+                      temperatures:
+                        max: "19 °C"
+                        min: "10 °C"
+                      humedity: "65 % (forecast 12:00)"
+                      wind: "15 km/h E (12-18)"
+                      precipitation: "5% probability (12-18)"
+                      skystate: "Poco nuboso (12-18)"
+                meteo-demo:
+                  summary: "GET /almeria/meteo/demo"
+                  value:
+                    municipe: "almeria"
+                    core:
+                      municipeid: 4013
+                      demonym: "almeriense"
+                      website: "https://www.almeriaciudad.es/"
+                      province: "Almería"
+                    meteo:
+                      municipeid: 4013
+                      actual_temperature: "17 °C (forecast 12:00)"
+                      temperatures:
+                        max: "19 °C"
+                        min: "10 °C"
+                      humedity: "65 % (forecast 12:00)"
+                      wind: "15 km/h E (12-18)"
+                      precipitation: "5% probability (12-18)"
+                      skystate: "Poco nuboso (12-18)"
+                    demo:
+                      municipeid: 4013
+                      mayor: "María del Mar Vázquez Agüero"
+                      party: "Partido Popular"
+                      numhabitants: 201322
+        "400":
+          description: "Unsupported type, or type1 and type2 are equal"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                timestamp: "2026-12-08T12:00:00.000+00:00"
+                status: 400
+                error: "Bad Request"
+                message: "type1 and type2 must be different"
+                path: "/almeria/geo/geo"
+        "404":
+          description: "Unsupported municipe"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                timestamp: "2026-12-08T12:00:00.000+00:00"
+                status: 404
+                error: "Not Found"
+                message: "Unsupported municipe: granada"
+                path: "/granada/geo/meteo"
+        "502":
+          description: "A downstream service failed, timed out or returned an empty response"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                timestamp: "2026-12-08T12:00:00.000+00:00"
+                status: 502
+                error: "Bad Gateway"
+                message: "Meteo service request failed"
+                path: "/almeria/geo/meteo"
+  /actuator/health:
+    get:
+      tags: ["health"]
+      summary: "Health check"
+      description: "Spring Boot Actuator health endpoint, used by the Docker HEALTHCHECK. Does not call the other services."
+      operationId: "health"
+      responses:
+        "200":
+          description: "Service is up"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: "UP"
+components:
+  schemas:
+    DataType:
+      type: string
+      enum: ["geo", "meteo", "demo"]
+    OrchestratorResponse:
+      type: object
+      description: "Always contains `municipe` and `core`, plus exactly two of `geo`, `meteo`, `demo`."
+      properties:
+        municipe:
+          type: string
+          description: "Normalized (lower-case) municipality name"
+        core:
+          $ref: "#/components/schemas/Core"
+        geo:
+          $ref: "#/components/schemas/Geo"
+        meteo:
+          $ref: "#/components/schemas/Meteo"
+        demo:
+          $ref: "#/components/schemas/Demo"
+      required:
+        - municipe
+        - core
+    Core:
+      type: object
+      description: "Response of the Core service (GET /almeria)"
+      properties:
+        municipeid: { type: integer }
+        demonym: { type: string }
+        website: { type: string, format: uri }
+        province: { type: string }
+      required: [municipeid, demonym, website, province]
+    Geo:
+      type: object
+      description: "Response of the Geo service (GET /almeria/geo)"
+      properties:
+        municipeid: { type: integer }
+        latitude: { type: number }
+        longitude: { type: number }
+        altitude: { type: number }
+      required: [municipeid, latitude, longitude, altitude]
+    Meteo:
+      type: object
+      description: "Response of the Meteo service (GET /almeria/meteo)"
+      properties:
+        municipeid: { type: integer }
+        actual_temperature: { type: string }
+        temperatures:
+          type: object
+          properties:
+            max: { type: string }
+            min: { type: string }
+          required: [max, min]
+        humedity: { type: string }
+        wind: { type: string }
+        precipitation: { type: string }
+        skystate: { type: string }
+      required: [municipeid, actual_temperature, temperatures, humedity, wind, precipitation, skystate]
+    Demo:
+      type: object
+      description: "Response of the Demo service (GET /almeria/demo)"
+      properties:
+        municipeid: { type: integer }
+        mayor: { type: string }
+        party: { type: string }
+        numhabitants: { type: integer }
+      required: [municipeid, mayor, party, numhabitants]
+    Error:
+      type: object
+      description: "Spring Boot error body (message enabled with server.error.include-message=always)"
+      properties:
+        timestamp: { type: string, format: date-time }
+        status: { type: integer }
+        error: { type: string }
+        message: { type: string }
+        path: { type: string }
+      required: [timestamp, status, error, path]
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: ["UP", "DOWN"]
+      required:
+        - status

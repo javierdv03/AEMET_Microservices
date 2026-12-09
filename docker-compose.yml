@@ -1,0 +1,72 @@
+services:
+  core:
+    build:
+      context: ./Core
+    image: javidv03/aemet-core:1.0
+    ports:
+      - "8080:8080"
+    expose:
+      - "8080"
+    restart: unless-stopped
+
+  geo:
+    build:
+      context: ./Geo
+    image: javidv03/aemet-geo:1.0
+    environment:
+      AEMET_API_KEY: ${AEMET_API_KEY:?AEMET_API_KEY is not set}
+    ports:
+      - "5000:5000"
+    expose:
+      - "5000"
+    restart: unless-stopped
+
+  meteo:
+    build:
+      context: ./Meteo
+    image: javidv03/aemet-meteo:1.0
+    environment:
+      AEMET_API_KEY: ${AEMET_API_KEY:?AEMET_API_KEY is not set}
+    ports:
+      - "5001:5001"
+    expose:
+      - "5001"
+    restart: unless-stopped
+
+  demo:
+    build:
+      context: ./Demo
+    image: javidv03/aemet-demo:1.0
+    expose:
+      - "5002"
+    ports:
+      - "5002:5002"
+    restart: unless-stopped
+
+  orchestrator:
+    build:
+      context: ./Orchestrator
+    image: javidv03/aemet-orchestrator:1.0
+    ports:
+      - "8081:8081"
+    environment:
+      CORE_BASE_URL: http://core:8080
+      GEO_BASE_URL: http://geo:5000
+      METEO_BASE_URL: http://meteo:5001
+      DEMO_BASE_URL: http://demo:5002
+    depends_on:
+      core:
+        condition: service_healthy
+      geo:
+        condition: service_healthy
+      meteo:
+        condition: service_healthy
+      demo:
+        condition: service_healthy
+    restart: unless-stopped
+
+# AEMET (opendata.aemet.es) may only be reachable over IPv6;
+# Docker networks are IPv4-only unless IPv6 is enabled
+networks:
+  default:
+    enable_ipv6: true

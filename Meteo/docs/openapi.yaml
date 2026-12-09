@@ -1,0 +1,152 @@
+openapi: "3.1.0"
+info:
+  title: "Weather Microservice - Almería"
+  version: "1.0.0"
+  description: |
+    Weather forecast for Almería (INE code 04013) obtained from **AEMET OpenData**
+    (`/api/prediccion/especifica/municipio/diaria/04013`).
+
+    The values are taken from **today's** forecast, choosing the period that
+    contains the current time in `Europe/Madrid`:
+
+    - Sky state, wind and precipitation: the 6-hour period containing the current
+      time (`00-06`, `06-12`, `12-18`, `18-24`), falling back to the 12-hour
+      period and then to `00-24` if AEMET does not provide it.
+    - Temperature and humidity: the forecast hour (06, 12, 18, 24) closest to now.
+
+    Requires the `AEMET_API_KEY` environment variable. The raw AEMET forecast is
+    cached for **30 minutes**, but the current period is recalculated on every request.
+
+    Field names are the English translation of `esquemasJSON/json_schema_municipio_meteo.json`.
+servers:
+  - url: "http://localhost:5001"
+    description: "Local / Docker Compose"
+tags:
+  - name: "meteo"
+    description: "Weather forecast"
+  - name: "health"
+    description: "Service health"
+paths:
+  /almeria/meteo:
+    get:
+      tags: ["meteo"]
+      summary: "Weather forecast for Almería from AEMET"
+      operationId: "getMeteo"
+      responses:
+        "200":
+          description: "Successful response"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MunicipeMeteo"
+              example:
+                municipeid: 4013
+                actual_temperature: "17 °C (forecast 12:00)"
+                temperatures:
+                  max: "19 °C"
+                  min: "10 °C"
+                humedity: "65 % (forecast 12:00)"
+                wind: "15 km/h E (12-18)"
+                precipitation: "5% probability (12-18)"
+                skystate: "Poco nuboso (12-18)"
+        "500":
+          $ref: "#/components/responses/MissingApiKey"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+  /health:
+    get:
+      tags: ["health"]
+      summary: "Health check"
+      description: "Liveness endpoint used by the Docker HEALTHCHECK. Does not call AEMET."
+      operationId: "health"
+      responses:
+        "200":
+          description: "Service is up"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: "ok"
+components:
+  schemas:
+    MunicipeMeteo:
+      type: object
+      description: "Weather forecast for the current period. Values include their unit and the forecast hour or period they refer to."
+      properties:
+        municipeid:
+          type: integer
+          description: "INE municipality code (04013 without the leading zero)"
+        actual_temperature:
+          type: string
+          description: "Forecast temperature for the hour closest to now"
+        temperatures:
+          $ref: "#/components/schemas/Temperatures"
+        humedity:
+          type: string
+          description: "Relative humidity forecast for the hour closest to now"
+        wind:
+          type: string
+          description: "Wind speed and direction for the current period"
+        precipitation:
+          type: string
+          description: "Probability of precipitation for the current period"
+        skystate:
+          type: string
+          description: "Sky state description for the current period"
+      required:
+        - municipeid
+        - actual_temperature
+        - temperatures
+        - humedity
+        - wind
+        - precipitation
+        - skystate
+    Temperatures:
+      type: object
+      description: "Today's maximum and minimum temperatures"
+      properties:
+        max:
+          type: string
+          description: "Maximum temperature"
+        min:
+          type: string
+          description: "Minimum temperature"
+      required:
+        - max
+        - min
+    Error:
+      type: object
+      description: "FastAPI error body"
+      properties:
+        detail:
+          description: "Error message (string) or object with extra information"
+          oneOf:
+            - type: string
+            - type: object
+      required:
+        - detail
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+  responses:
+    MissingApiKey:
+      description: "The AEMET_API_KEY environment variable is not configured"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: "AEMET_API_KEY is not configured"
+    UpstreamError:
+      description: "AEMET failed, timed out or returned invalid or incomplete data"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: "AEMET returned incomplete forecast data for 2026-12-08 13:30"

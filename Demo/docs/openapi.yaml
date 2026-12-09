@@ -1,0 +1,102 @@
+openapi: "3.1.0"
+info:
+  title: "Demographic Microservice - Almería"
+  version: "1.0.0"
+  description: |
+    Demographic and political information about Almería (INE code 04013).
+
+    - `numhabitants`: latest available resident population from the **INE** API
+      (table 69301, total of both sexes).
+    - `mayor` and `party`: local data configured in the service.
+
+    The result is cached in memory for **24 hours**; errors are not cached.
+
+    Field names are the English translation of `esquemasJSON/json_schema_municipio_demo.json`.
+servers:
+  - url: "http://localhost:5002"
+    description: "Local / Docker Compose"
+tags:
+  - name: "demo"
+    description: "Demographic data"
+  - name: "health"
+    description: "Service health"
+paths:
+  /almeria/demo:
+    get:
+      tags: ["demo"]
+      summary: "Demographic information for Almería"
+      operationId: "getDemo"
+      responses:
+        "200":
+          description: "Successful response"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MunicipeDemo"
+              example:
+                municipeid: 4013
+                mayor: "María del Mar Vázquez Agüero"
+                party: "Partido Popular"
+                numhabitants: 201322
+        "502":
+          description: "INE failed, timed out or returned invalid data"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                detail: "INE did not return total population data for Almería"
+  /health:
+    get:
+      tags: ["health"]
+      summary: "Health check"
+      description: "Liveness endpoint used by the Docker HEALTHCHECK. Does not call INE."
+      operationId: "health"
+      responses:
+        "200":
+          description: "Service is up"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: "ok"
+components:
+  schemas:
+    MunicipeDemo:
+      type: object
+      description: "Demographic and political data of the municipality"
+      properties:
+        municipeid:
+          type: integer
+          description: "INE municipality code (04013 without the leading zero)"
+        mayor:
+          type: string
+          description: "Current mayor"
+        party:
+          type: string
+          description: "Political party of the mayor"
+        numhabitants:
+          type: integer
+          description: "Resident population (latest year published by INE)"
+      required:
+        - municipeid
+        - mayor
+        - party
+        - numhabitants
+    Error:
+      type: object
+      description: "FastAPI error body"
+      properties:
+        detail:
+          type: string
+          description: "Error message"
+      required:
+        - detail
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status

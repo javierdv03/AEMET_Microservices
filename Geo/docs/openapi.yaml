@@ -1,0 +1,118 @@
+openapi: "3.1.0"
+info:
+  title: "Geographic Microservice - Almería"
+  version: "1.0.0"
+  description: |
+    Geographic data (coordinates and altitude) of Almería (INE code 04013)
+    obtained from **AEMET OpenData** (`/api/maestro/municipios`).
+
+    AEMET uses a double request: the first call returns a temporary URL
+    (`datos`) and the second downloads the actual data.
+
+    - Requires the `AEMET_API_KEY` environment variable.
+    - The result is cached in memory for **24 hours**; errors are not cached.
+
+    Field names are the English translation of `esquemasJSON/json_schema_municipio_geo.json`.
+servers:
+  - url: "http://localhost:5000"
+    description: "Local / Docker Compose"
+tags:
+  - name: "geo"
+    description: "Geographic data"
+  - name: "health"
+    description: "Service health"
+paths:
+  /almeria/geo:
+    get:
+      tags: ["geo"]
+      summary: "Geographic data of Almería from AEMET"
+      operationId: "getGeo"
+      responses:
+        "200":
+          description: "Successful response"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MunicipeGeo"
+              example:
+                municipeid: 4013
+                latitude: 36.8402
+                longitude: -2.4679
+                altitude: 16.0
+        "500":
+          $ref: "#/components/responses/MissingApiKey"
+        "502":
+          $ref: "#/components/responses/UpstreamError"
+  /health:
+    get:
+      tags: ["health"]
+      summary: "Health check"
+      description: "Liveness endpoint used by the Docker HEALTHCHECK. Does not call AEMET."
+      operationId: "health"
+      responses:
+        "200":
+          description: "Service is up"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: "ok"
+components:
+  schemas:
+    MunicipeGeo:
+      type: object
+      description: "Geographic data of the municipality"
+      properties:
+        municipeid:
+          type: integer
+          description: "INE municipality code (04013 without the leading zero)"
+        latitude:
+          type: number
+          description: "Latitude in decimal degrees"
+        longitude:
+          type: number
+          description: "Longitude in decimal degrees"
+        altitude:
+          type: number
+          description: "Altitude in metres"
+      required:
+        - municipeid
+        - latitude
+        - longitude
+        - altitude
+    Error:
+      type: object
+      description: "FastAPI error body"
+      properties:
+        detail:
+          description: "Error message (string) or object with extra information"
+          oneOf:
+            - type: string
+            - type: object
+      required:
+        - detail
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+      required:
+        - status
+  responses:
+    MissingApiKey:
+      description: "The AEMET_API_KEY environment variable is not configured"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: "AEMET_API_KEY is not configured"
+    UpstreamError:
+      description: "AEMET failed, timed out or returned invalid or incomplete data"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          example:
+            detail: "AEMET did not return geographic data for Almería"

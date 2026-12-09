@@ -1,0 +1,84 @@
+openapi: "3.1.0"
+info:
+  title: "Core Microservice - Almería"
+  version: "1.0.0"
+  description: |
+    General information about the municipality of Almería (INE code 04013).
+    Data is loaded once at startup from a local JSON file
+    (`src/main/resources/data/almeria.json`).
+
+    Field names are the English translation of `esquemasJSON/json_schema_municipio.json`.
+servers:
+  - url: "http://localhost:8080"
+    description: "Local / Docker Compose"
+tags:
+  - name: "municipe"
+    description: "Municipality data"
+  - name: "health"
+    description: "Service health"
+paths:
+  /almeria:
+    get:
+      tags: ["municipe"]
+      summary: "General data of Almería"
+      description: "Returns the demonym, website and province of Almería from a local JSON file."
+      operationId: "getAlmeria"
+      responses:
+        "200":
+          description: "Successful response"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MunicipeResponse"
+              example:
+                municipeid: 4013
+                demonym: "almeriense"
+                website: "https://www.almeriaciudad.es/"
+                province: "Almería"
+  /actuator/health:
+    get:
+      tags: ["health"]
+      summary: "Health check"
+      description: "Spring Boot Actuator health endpoint, used by the Docker HEALTHCHECK."
+      operationId: "health"
+      responses:
+        "200":
+          description: "Service is up"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+              example:
+                status: "UP"
+components:
+  schemas:
+    MunicipeResponse:
+      type: object
+      description: "General data of the municipality"
+      properties:
+        municipeid:
+          type: integer
+          description: "INE municipality code (04013 without the leading zero)"
+        demonym:
+          type: string
+          description: "Demonym of the inhabitants"
+        website:
+          type: string
+          format: uri
+          description: "Official website of the city council"
+        province:
+          type: string
+          description: "Province the municipality belongs to"
+      required:
+        - municipeid
+        - demonym
+        - website
+        - province
+    Health:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: ["UP", "DOWN"]
+      required:
+        - status
