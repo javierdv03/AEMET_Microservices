@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: demo-deployment
+  labels:
+    app: demo-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: demo-pod
+  template:
+    metadata:
+      name: demo-pod
+      labels:
+        app: demo-pod
+    spec:
+      containers:
+        - name: demo-container
+          image: javidv03/aemet-demo:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5002
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5002
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5002
+            initialDelaySeconds: 25
+            periodSeconds: 20

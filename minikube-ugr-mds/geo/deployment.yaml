@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: geo-deployment
+  labels:
+    app: geo-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: geo-pod
+  template:
+    metadata:
+      name: geo-pod
+      labels:
+        app: geo-pod
+    spec:
+      containers:
+        - name: geo-container
+          image: javidv03/aemet-geo:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5000
+          env:
+            - name: AEMET_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aemet-secret
+                  key: AEMET_API_KEY
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5000
+            initialDelaySeconds: 25
+            periodSeconds: 20

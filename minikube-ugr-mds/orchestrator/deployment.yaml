@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestrator-deployment
+  labels:
+    app: orchestrator-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: orchestrator-pod
+  template:
+    metadata:
+      name: orchestrator-pod
+      labels:
+        app: orchestrator-pod
+    spec:
+      containers:
+        - name: orchestrator-container
+          image: javidv03/aemet-orchestrator:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8081
+          env:
+            - name: CORE_BASE_URL
+              value: "http://core-service:8080"
+            - name: GEO_BASE_URL
+              value: "http://geo-service:5000"
+            - name: METEO_BASE_URL
+              value: "http://meteo-service:5001"
+            - name: DEMO_BASE_URL
+              value: "http://demo-service:5002"
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8081
+            initialDelaySeconds: 40
+            periodSeconds: 20

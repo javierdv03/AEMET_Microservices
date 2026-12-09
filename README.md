@@ -1,6 +1,6 @@
 # Microservicios — Almería
 
-Arquitectura de microservicios para la asignatura **Ingeniería de Servicios** (Máster Universitario en Desarrollo de Software, UGR), centrada en el municipio de **Almería** (código INE `04013`). Combina servicios en **Java (Spring Boot)** y **Python (FastAPI)**, contenerizados con **Docker** y desplegados con **Docker Compose**.
+Arquitectura de microservicios para la asignatura **Ingeniería de Servicios** (Máster Universitario en Desarrollo de Software, UGR), centrada en el municipio de **Almería** (código INE `04013`). Combina servicios en **Java (Spring Boot)** y **Python (FastAPI)**, contenerizados con **Docker** y desplegados con **Docker Compose** o en **Kubernetes (Minikube)**.
 
 ## Arquitectura
 
@@ -39,6 +39,13 @@ microservicios-AEMET/
 ├── Geo/                      # FastAPI      · Dockerfile, requirements.txt, app/
 ├── Meteo/                    # FastAPI      · Dockerfile, requirements.txt, app/
 ├── Demo/                     # FastAPI      · Dockerfile, requirements.txt, app/
+└── minikube-ugr-mds/         # Manifiestos de Kubernetes
+    ├── ingress.yaml          #   Enrutamiento de http://localhost/almeria/...
+    ├── core/                 #   deployment.yaml, service.yaml
+    ├── geo/                  #   deployment.yaml, service.yaml
+    ├── meteo/                #   deployment.yaml, service.yaml
+    ├── demo/                 #   deployment.yaml, service.yaml
+    └── orchestrator/         #   deployment.yaml, service.yaml
 ```
 
 Cada servicio incluye su especificación OpenAPI en `docs/openapi.yaml`. Los servicios FastAPI exponen además documentación interactiva en `/docs`, por ejemplo `http://localhost:5000/docs`.
@@ -47,7 +54,7 @@ Cada servicio incluye su especificación OpenAPI en `docs/openapi.yaml`. Los ser
 
 Solo **Geo** y **Meteo** consultan AEMET OpenData y necesitan una clave, que se puede solicitar gratuitamente en <https://opendata.aemet.es/centrodedescargas/altaUsuario>.
 
-La clave **no se incluye en el código ni en las imágenes Docker**: se inyecta como variable de entorno al arrancar los contenedores.
+La clave **no se incluye en el código, en las imágenes Docker ni en los manifiestos de Kubernetes**: se inyecta como variable de entorno al arrancar los contenedores (desde `.env` en Compose y desde un `Secret` en Kubernetes).
 
 ```powershell
 copy .env.example .env      # Windows  (Linux/macOS: cp .env.example .env)
@@ -109,6 +116,96 @@ docker compose build
 docker compose push
 ```
 
+## Despliegue en Kubernetes (Minikube)
+
+Despliegue de las imágenes de Docker Hub en un clúster local de un nodo con **Minikube**. Cada microservicio tiene un `Deployment` (1 réplica) y un `Service` de tipo `ClusterIP`; un único `Ingress` (nginx) expone todo el sistema en `http://localhost`.
+
+```
+Cliente ──► localhost:80 ──► Ingress (nginx)
+                               ├─ /almeria        (Exact)  ──► core-service:8080
+                               ├─ /almeria/geo    (Exact)  ──► geo-service:5000
+                               ├─ /almeria/meteo  (Exact)  ──► meteo-service:5001
+                               ├─ /almeria/demo   (Exact)  ──► demo-service:5002
+                               └─ /almeria/...    (Prefix) ──► orchestrator-service:8081
+```
+
+Las reglas `Exact` tienen prioridad sobre `Prefix`, de modo que cualquier otra ruta bajo `/almeria/` (por ejemplo `/almeria/geo/meteo`) llega al Orchestrator. Dentro del clúster, el Orchestrator localiza los servicios por su nombre DNS (`http://core-service:8080`, etc.).
+
+**Requisitos:** Docker Desktop y [Minikube](https://minikube.sigs.k8s.io/docs/start/) (`winget install Kubernetes.minikube`). `kubectl` se incluye con Docker Desktop.
+
+### 1. Arrancar el clúster
+
+```powershell
+docker compose down                      # si el despliegue con Compose está en marcha
+minikube start --driver=docker --memory=4096 --cpus=2
+minikube addons enable ingress
+kubectl get nodes                        # debe mostrar "minikube   Ready"
+```
+
+### 2. Crear el Secret con la API key
+
+La clave se guarda en un `Secret` de Kubernetes creado a partir del `.env`, por lo que no aparece en ningún manifiesto:
+
+```powershell
+cd minikube-ugr-mds
+kubectl create secret generic aemet-secret --from-env-file="..\.env"
+```
+
+### 3. Desplegar los microservicios y el Ingress
+
+```powershell
+cd core;         kubectl apply -f deployment.yaml; kubectl apply -f service.yaml; cd ..
+cd geo;          kubectl apply -f deployment.yaml; kubectl apply -f service.yaml; cd ..
+cd meteo;        kubectl apply -f deployment.yaml; kubectl apply -f service.yaml; cd ..
+cd demo;         kubectl apply -f deployment.yaml; kubectl apply -f service.yaml; cd ..
+cd orchestrator; kubectl apply -f deployment.yaml; kubectl apply -f service.yaml; cd ..
+kubectl apply -f ingress.yaml
+```
+
+Comprobar que los cinco pods están `1/1 Running`:
+
+```powershell
+kubectl wait --for=condition=Ready pod --all --timeout=300s
+kubectl get pods,services,ingress
+```
+
+### 4. Exponer el Ingress y probar
+
+En una terminal **como administrador** (necesita el puerto 80), y mantenerla abierta:
+
+```powershell
+minikube tunnel
+```
+
+Desde otra terminal o desde Postman:
+
+```bash
+curl http://localhost/almeria
+curl http://localhost/almeria/geo
+curl http://localhost/almeria/meteo
+curl http://localhost/almeria/demo
+curl http://localhost/almeria/geo/meteo
+```
+
+Panel de control del clúster:
+
+```powershell
+minikube dashboard
+```
+
+### Diagnóstico y limpieza
+
+| Problema | Comando |
+|---|---|
+| Pod en `ImagePullBackOff`, `CrashLoopBackOff` o `CreateContainerConfigError` | `kubectl describe pod <pod>` |
+| Error de la aplicación | `kubectl logs deploy/<servicio>-deployment` |
+| Probar un servicio sin pasar por el Ingress | `kubectl port-forward service/geo-service 5000:5000` |
+
+```powershell
+minikube stop       # detiene el clúster conservando el estado
+minikube delete     # elimina el clúster
+```
+
 ## Ejemplos de uso
 
 Todos los servicios son accesibles desde el host en su puerto:
@@ -134,8 +231,6 @@ Ejemplo de respuesta de `GET /almeria/geo/meteo`:
 }
 ```
 
-> Los nombres de los campos son la traducción al inglés de los definidos en `esquemasJSON/`.
-
 ### Códigos de error
 
 | Código | Servicio | Causa |
@@ -147,7 +242,7 @@ Ejemplo de respuesta de `GET /almeria/geo/meteo`:
 
 ### Health checks
 
-Utilizados por Docker (`HEALTHCHECK`) y por Compose (`depends_on: service_healthy`):
+Utilizados por Docker (`HEALTHCHECK`), por Compose (`depends_on: service_healthy`) y por Kubernetes (`readinessProbe` y `livenessProbe`):
 
 | Servicio | Endpoint |
 |---|---|
@@ -196,4 +291,6 @@ Fuera de Docker, el Orchestrator usa por defecto `http://localhost:<puerto>` par
 - **Caché en memoria:** los datos geográficos y demográficos se cachean 24 h y la predicción meteorológica 30 min. Así se reduce la latencia y el número de llamadas a AEMET, que limita las peticiones por clave. Los errores no se cachean.
 - **Predicción "actual":** Meteo selecciona el periodo de la predicción de AEMET que contiene la hora actual en `Europe/Madrid` (con alternativa a periodos de 12 h o 24 h si AEMET no lo incluye).
 - **Servicios asíncronos:** los servicios FastAPI usan endpoints `async` y un único cliente `httpx.AsyncClient` compartido, que reutiliza conexiones.
+- **Red con IPv6 en Compose:** `opendata.aemet.es` puede no responder por IPv4; la red de Compose tiene IPv6 habilitado para que los contenedores puedan alcanzar AEMET por ambas vías.
+- **Kubernetes:** un único punto de entrada (Ingress) con servicios internos `ClusterIP`, la API key en un `Secret` e imágenes descargadas directamente de Docker Hub (`imagePullPolicy: IfNotPresent`).
 - **Imágenes Docker:** builds multi-etapa para Java (Maven → JRE Alpine), caché de dependencias, ejecución con usuario no root, `HEALTHCHECK` en todas las imágenes y dependencias Python con versiones fijadas.

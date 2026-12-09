@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: meteo-deployment
+  labels:
+    app: meteo-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: meteo-pod
+  template:
+    metadata:
+      name: meteo-pod
+      labels:
+        app: meteo-pod
+    spec:
+      containers:
+        - name: meteo-container
+          image: javidv03/aemet-meteo:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 5001
+          env:
+            - name: AEMET_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: aemet-secret
+                  key: AEMET_API_KEY
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 5001
+            initialDelaySeconds: 25
+            periodSeconds: 20

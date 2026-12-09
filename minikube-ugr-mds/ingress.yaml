@@ -1,0 +1,47 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: minikube-ingress
+  namespace: default
+  annotations:
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+spec:
+  ingressClassName: nginx
+  rules:
+    - http:
+        paths:
+          - path: /almeria
+            pathType: Exact
+            backend:
+              service:
+                name: core-service
+                port:
+                  number: 8080
+          - path: /almeria/geo
+            pathType: Exact
+            backend:
+              service:
+                name: geo-service
+                port:
+                  number: 5000
+          - path: /almeria/meteo
+            pathType: Exact
+            backend:
+              service:
+                name: meteo-service
+                port:
+                  number: 5001
+          - path: /almeria/demo
+            pathType: Exact
+            backend:
+              service:
+                name: demo-service
+                port:
+                  number: 5002
+          - path: /almeria
+            pathType: Prefix
+            backend:
+              service:
+                name: orchestrator-service
+                port:
+                  number: 8081

@@ -1,0 +1,35 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: core-deployment
+  labels:
+    app: core-deployment
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: core-pod
+  template:
+    metadata:
+      name: core-pod
+      labels:
+        app: core-pod
+    spec:
+      containers:
+        - name: core-container
+          image: javidv03/aemet-core:1.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 40
+            periodSeconds: 20
